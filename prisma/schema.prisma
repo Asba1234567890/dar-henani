@@ -251,6 +251,7 @@ model Reservation {
   // Event fields
   eventType    EventType?
   eventName    String?
+  tentativeDates DateTime[] @default([])
   eventDate    DateTime?
   eventStart   String? // "HH:mm"
   eventEnd     String? // "HH:mm"

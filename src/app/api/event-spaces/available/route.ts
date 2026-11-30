@@ -1,7 +1,7 @@
 import { authorize } from "@/lib/auth/guards";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { utcDayRange } from "@/lib/reservations";
+import { isEventSpaceAvailable } from "@/lib/reservations";
 
 export async function GET(req: NextRequest) {
   const auth = await authorize();
@@ -23,28 +23,10 @@ export async function GET(req: NextRequest) {
   }
 
   const spaces = await prisma.eventSpace.findMany({ orderBy: { name: "asc" } });
-  const { start: dayStart, end: dayEnd } = utcDayRange(eventDate);
-
-  const bookings = await prisma.reservation.findMany({
-    where: {
-      type: "EVENT",
-      status: { in: ["CONFIRMED", "PENDING", "COMPLETED"] },
-      eventDate: { gte: dayStart, lt: dayEnd },
-    },
-    select: { eventSpaceId: true, eventStart: true, eventEnd: true },
-  });
-
-  const result = spaces.map((space) => {
-    const clashes = bookings.some(
-      (b) =>
-        b.eventSpaceId === space.id &&
-        start &&
-        end &&
-        b.eventStart! < end &&
-        b.eventEnd! > start
-    );
-    return { ...space, isAvailable: !clashes };
-  });
+  const result = await Promise.all(spaces.map(async (space) => ({
+    ...space,
+    isAvailable: await isEventSpaceAvailable(space.id, eventDate, start, end),
+  })));
 
   return NextResponse.json({ spaces: result });
 }

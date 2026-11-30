@@ -16,7 +16,7 @@ async function findActiveReservationsOnDate(targetDate: Date): Promise<ReminderR
       include: { guest: true, room: true, eventSpace: true },
     }),
     prisma.reservation.findMany({
-      where: { type: "EVENT", status: { in: ["CONFIRMED", "PENDING", "COMPLETED"] }, eventDate: { gte: start, lt: end } },
+      where: { type: "EVENT", tentativeDates: { isEmpty: true }, status: { in: ["CONFIRMED", "PENDING", "COMPLETED"] }, eventDate: { gte: start, lt: end } },
       include: { guest: true, room: true, eventSpace: true },
     }),
   ]);

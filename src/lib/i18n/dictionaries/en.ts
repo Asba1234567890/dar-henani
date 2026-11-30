@@ -1,4 +1,5 @@
 const en = {
+  provisional: {"title": "Possible dates", "description": "One booking and one deposit. All proposed dates are held until you choose the final date.", "add": "Add a date", "save": "Save possible dates", "confirm": "Confirm this date", "badge": "Date to confirm", "invalidDates": "Choose 1 to 12 valid dates.", "notEditable": "This event cannot be changed.", "unavailable": "One of these dates is already booked.", "saveFailed": "Could not save dates."},
   common: {
     save: "Save",
     saveChanges: "Save changes",

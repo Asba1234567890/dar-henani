@@ -71,6 +71,7 @@ export function CreateReservationDialog({ open, onOpenChange }: { open: boolean;
   const [eventType, setEventType] = useState("WEDDING");
   const [eventName, setEventName] = useState("");
   const [eventDate, setEventDate] = useState(todayISO());
+  const [tentativeDates, setTentativeDates] = useState<string[]>([]);
   const [eventStart, setEventStart] = useState("18:00");
   const [eventEnd, setEventEnd] = useState("23:00");
   const [guestCount, setGuestCount] = useState(20);
@@ -168,7 +169,7 @@ export function CreateReservationDialog({ open, onOpenChange }: { open: boolean;
       if (step === 2) return !!firstName && !!lastName;
       if (step === 3) return pricePerNight > 0;
     } else {
-      if (step === 1) return !!eventSpaceId && !!eventDate && !!eventStart && !!eventEnd;
+      if (step === 1) return !!eventSpaceId && !!eventDate && !!eventStart && !!eventEnd && tentativeDates.every(date => !!date);
       if (step === 2) return !!firstName && !!lastName;
       if (step === 3) return basePrice > 0;
     }
@@ -215,6 +216,7 @@ export function CreateReservationDialog({ open, onOpenChange }: { open: boolean;
               eventName,
               eventSpaceId,
               eventDate: new Date(eventDate).toISOString(),
+              tentativeDates,
               eventStart,
               eventEnd,
               guestCount,
@@ -371,6 +373,16 @@ export function CreateReservationDialog({ open, onOpenChange }: { open: boolean;
                   <Label>{t("reservations.endTime")}</Label>
                   <Input type="time" value={eventEnd} onChange={(e) => setEventEnd(e.target.value)} />
                 </FieldGroup>
+              </div>
+              <div className="space-y-2">
+                <p className="text-sm text-text-secondary">{t("provisional.description")}</p>
+                {tentativeDates.map((date, index) => (
+                  <div key={index} className="flex items-center gap-2">
+                    <Input type="date" aria-label={`${t("provisional.title")} ${index + 1}`} value={date} onChange={e => setTentativeDates(tentativeDates.map((value, i) => i === index ? e.target.value : value))} />
+                    <Button variant="ghost" onClick={() => setTentativeDates(tentativeDates.filter((_, i) => i !== index))}>{t("common.remove")}</Button>
+                  </div>
+                ))}
+                <Button variant="outline" disabled={tentativeDates.length >= 11} onClick={() => setTentativeDates([...tentativeDates, ""])}>{t("provisional.add")}</Button>
               </div>
               <FieldGroup className="max-w-[200px]">
                 <Label>{t("reservations.numberOfGuests")}</Label>

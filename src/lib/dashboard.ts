@@ -15,7 +15,7 @@ export async function getDashboardData() {
     arrivalsRaw,
     departuresRaw,
     stayingCount,
-    upcomingCount,
+    upcomingCandidates,
     revenueTodayAgg,
     revenueMonthAgg,
     activeReservations,
@@ -37,13 +37,9 @@ export async function getDashboardData() {
     prisma.reservation.count({
       where: { type: "STAY", status: "CHECKED_IN", checkIn: { lte: dayEnd }, checkOut: { gt: dayStart } },
     }),
-    prisma.reservation.count({
-      where: {
-        OR: [
-          { type: "STAY", status: { in: ["CONFIRMED", "PENDING"] }, checkIn: { gt: dayEnd } },
-          { type: "EVENT", status: { in: ["CONFIRMED", "PENDING", "COMPLETED"] }, eventDate: { gt: dayEnd } },
-        ],
-      },
+    prisma.reservation.findMany({
+      where: { status: { in: ["CONFIRMED", "PENDING", "CHECKED_IN", "COMPLETED"] } },
+      select: { type: true, checkIn: true, eventDate: true, tentativeDates: true },
     }),
     prisma.payment.aggregate({ _sum: { amount: true }, where: { createdAt: { gte: dayStart, lte: dayEnd } } }),
     prisma.payment.aggregate({ _sum: { amount: true }, where: { createdAt: { gte: monthStart, lte: monthEnd } } }),
@@ -57,7 +53,7 @@ export async function getDashboardData() {
       select: { roomId: true },
     }),
     prisma.reservation.findMany({
-      where: { type: "EVENT", eventDate: { gte: dayStart, lte: dayEnd }, status: { in: ["CONFIRMED", "PENDING", "COMPLETED"] } },
+      where: { type: "EVENT", OR: [{ eventDate: { gte: dayStart, lte: dayEnd } }, { tentativeDates: { has: dayStart } }], status: { in: ["CONFIRMED", "PENDING", "COMPLETED"] } },
       include: { guest: true, eventSpace: true, payments: true },
       orderBy: { eventStart: "asc" },
     }),
@@ -82,7 +78,10 @@ export async function getDashboardData() {
       arrivalsToday: arrivalsRaw.length,
       departuresToday: departuresRaw.length,
       guestsStaying: stayingCount,
-      upcomingReservations: upcomingCount,
+      upcomingReservations: upcomingCandidates.filter(reservation => {
+        const dates = reservation.type === "STAY" ? [reservation.checkIn] : reservation.tentativeDates.length ? reservation.tentativeDates : [reservation.eventDate];
+        return dates.some(date => date && date > dayEnd);
+      }).length,
       revenueToday: revenueTodayAgg._sum.amount ?? 0,
       revenueMonth: revenueMonthAgg._sum.amount ?? 0,
       outstanding,
