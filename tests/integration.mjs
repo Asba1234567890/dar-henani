@@ -51,6 +51,20 @@ try {
   assert.equal((await action('createReservation', [event])).ok, false, 'Fully paid events still block their slot');
   assert.equal((await action('createReservation', [{ ...event, eventStart: '11:00', eventEnd: '12:00' }])).ok, true, 'Back-to-back events are allowed');
   assert.equal((await action('createReservation', [{ ...event, eventStart: '25:00', eventEnd: '26:00' }])).ok, false);
+  const provisional = await action('createReservation', [{ ...event, eventDate: '2027-04-01', tentativeDates: ['2027-04-02', '2027-04-03'], depositAmount: 20 }]);
+  assert.equal(provisional.ok, true);
+  let provisionalRow = await db.reservation.findUnique({ where: { id: provisional.id }, include: { payments: true } });
+  assert.equal(provisionalRow.tentativeDates.length, 3);
+  assert.equal(provisionalRow.payments.length, 1);
+  assert.equal((await action('createReservation', [{ ...event, eventDate: '2027-04-02' }])).ok, false, 'Alternative dates block conflicts');
+  assert.equal((await action('setEventDates', [provisional.id, ['2027-03-10']])).ok, false, 'Cannot select another booking’s date');
+  assert.equal((await action('setEventDates', [provisional.id, ['2027-04-02']])).ok, true);
+  provisionalRow = await db.reservation.findUnique({ where: { id: provisional.id }, include: { payments: true } });
+  assert.equal(provisionalRow.tentativeDates.length, 0);
+  assert.equal(provisionalRow.eventDate.toISOString().slice(0, 10), '2027-04-02');
+  assert.equal(provisionalRow.payments.length, 1, 'Date confirmation must preserve one deposit');
+  assert.equal((await action('createReservation', [{ ...event, eventDate: '2027-04-03' }])).ok, true, 'Unused options are released');
+  assert.equal((await action('setEventDates', [provisional.id, ['invalid']])).ok, false);
   for (const path of ['/dashboard', '/reservations', '/rooms', '/finance', '/analytics', '/settings', '/profile']) {
     const response = await fetch(base + path, { headers: { Cookie: cookie } });
     assert.equal(response.status, 200, path);

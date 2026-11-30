@@ -64,3 +64,14 @@ node tests/integration.mjs
 The checks exercise real server actions, concurrent bookings and payments,
 room state changes, paid-event availability, page rendering, and account access.
 They create and clean up their own test records. Never use a production database.
+
+## Provisional event dates
+
+An event can hold up to 12 possible dates under one reservation. Add date options
+when creating an event, or edit them on its detail page. All options block the
+selected space during the event time (or the full day for imported events without
+times). Choosing “Confirm this date” releases the other options and preserves the
+same guest, price, payments, and reservation code. Client confirmation and date
+confirmation are independent. Automatic event reminders wait for a final date.
+
+Apply the `add_tentative_event_dates` migration before deploying this version.

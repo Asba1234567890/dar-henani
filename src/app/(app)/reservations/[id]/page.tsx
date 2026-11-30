@@ -1,3 +1,4 @@
+import { EventDateOptions } from "@/components/reservations/event-date-options";
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
@@ -59,9 +60,13 @@ export default async function ReservationDetailPage({ params }: { params: Promis
         <div className="flex flex-wrap items-center gap-2">
           <Badge variant={r.type === "STAY" ? "primary" : "accent"} className="text-sm">{r.type === "STAY" ? dict.reservations.stay : dict.reservations.event}</Badge>
           <Badge variant={reservationStatusVariant[r.status]} className="text-sm">{reservationStatusLabel(dict, r.status)}</Badge>
+          {r.tentativeDates.length > 1 && <Badge variant="warning">{dict.provisional.badge}</Badge>}
           <Badge variant={paymentStatusVariant[r.paymentStatus]} className="text-sm">{paymentStatusLabel(dict, r.paymentStatus)}</Badge>
         </div>
 
+        {r.type === "EVENT" && r.eventSpaceId && ["PENDING", "CONFIRMED", "COMPLETED"].includes(r.status) && (
+          <EventDateOptions key={r.tentativeDates.map(date => date.toISOString()).join() + r.eventDate?.toISOString()} reservationId={r.id} initialDates={(r.tentativeDates.length ? r.tentativeDates : r.eventDate ? [r.eventDate] : []).map(date => date.toISOString().slice(0, 10))} />
+        )}
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
           <div className="space-y-6 lg:col-span-2">
             <Card>

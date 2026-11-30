@@ -43,6 +43,7 @@ const eventSchema = baseSchema.extend({
   eventType: z.enum(["WEDDING", "HENNA", "BIRTHDAY", "ENGAGEMENT", "CORPORATE", "PRIVATE_EVENT", "DINNER", "PHOTOSHOOT", "OTHER"]),
   eventName: z.string().optional(),
   eventSpaceId: z.string().min(1, "Event space is required"),
+  tentativeDates: z.array(z.iso.date()).max(11).default([]),
   eventDate: z.string().refine((v) => !Number.isNaN(new Date(v).getTime()), "Invalid event date"),
   eventStart: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/, "Invalid start time"),
   eventEnd: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/, "Invalid end time"),
@@ -107,6 +108,12 @@ async function createReservationWithRetry(
         // Lock the resource until the availability check and insert both commit.
         const resourceId = input.type === "STAY" ? input.roomId : input.eventSpaceId;
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${resourceId}, 0))`;
+        const dates = input.type === "EVENT" ? [...new Set([new Date(input.eventDate).toISOString().slice(0, 10), ...input.tentativeDates])] : [];
+        for (const date of dates) {
+          if (!await isEventSpaceAvailable(resourceId, new Date(date), input.type === "EVENT" ? input.eventStart : "00:00", input.type === "EVENT" ? input.eventEnd : "23:59", undefined, tx)) {
+            throw new Error("One of the proposed dates is unavailable.");
+          }
+        }
         const available = input.type === "STAY"
           ? await isRoomAvailable(input.roomId, new Date(input.checkIn), new Date(input.checkOut), undefined, tx)
           : await isEventSpaceAvailable(input.eventSpaceId, new Date(input.eventDate), input.eventStart, input.eventEnd, undefined, tx);
@@ -270,6 +277,7 @@ export async function createReservation(raw: CreateReservationInput) {
         eventType: input.eventType,
         eventName: input.eventName || undefined,
         eventDate,
+        tentativeDates: input.tentativeDates.length ? [...new Set([eventDate.toISOString().slice(0, 10), ...input.tentativeDates])].sort().map((date) => new Date(date)) : [],
         eventStart: input.eventStart,
         eventEnd: input.eventEnd,
         guestCount: input.guestCount,
@@ -408,5 +416,44 @@ export async function updateReservationNotes(reservationId: string, notes: strin
   } catch (err) {
     console.error("updateReservationNotes failed:", err);
     return { ok: false as const, error: dict.reservations.updateNotesFailed };
+  }
+}
+
+/** Changes date options without duplicating the booking or its payments.
+ * A single date confirms the date; two or more dates keep it provisional. */
+export async function setEventDates(reservationId: string, dates: string[]) {
+  const auth = await authorize();
+  if (!auth.ok) return auth;
+  const dict = getDictionary(auth.user.language);
+  const parsed = z.array(z.iso.date()).min(1).max(12).safeParse(dates);
+  if (!parsed.success) return { ok: false as const, error: dict.provisional.invalidDates };
+  const uniqueDates = [...new Set(parsed.data)].sort();
+  try {
+    const result = await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${reservationId}, 0))`;
+      const reservation = await tx.reservation.findUnique({ where: { id: reservationId } });
+      if (!reservation || reservation.type !== "EVENT" || !reservation.eventSpaceId ||
+          !["PENDING", "CONFIRMED", "COMPLETED"].includes(reservation.status)) {
+        return { ok: false as const, error: dict.provisional.notEditable };
+      }
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${reservation.eventSpaceId}, 0))`;
+      for (const date of uniqueDates) {
+        if (!await isEventSpaceAvailable(reservation.eventSpaceId, new Date(date), reservation.eventStart || "00:00", reservation.eventEnd || "23:59", reservationId, tx)) {
+          return { ok: false as const, error: dict.provisional.unavailable };
+        }
+      }
+      await tx.reservation.update({ where: { id: reservationId }, data: {
+        eventDate: new Date(uniqueDates[0]),
+        tentativeDates: uniqueDates.length > 1 ? uniqueDates.map(date => new Date(date)) : [],
+      } });
+      return { ok: true as const };
+    });
+    if (!result.ok) return result;
+    await logAudit(auth.user.id, "RESERVATION_DATES_CHANGED", { targetType: "Reservation", targetId: reservationId, metadata: { dates: uniqueDates } });
+    for (const path of ["/reservations", `/reservations/${reservationId}`, "/dashboard", "/analytics", "/finance"]) revalidatePath(path);
+    return result;
+  } catch (error) {
+    console.error("setEventDates failed", error);
+    return { ok: false as const, error: dict.provisional.saveFailed };
   }
 }

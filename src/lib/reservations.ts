@@ -73,8 +73,11 @@ export async function isEventSpaceAvailable(
       type: "EVENT",
       status: { in: ["CONFIRMED", "PENDING", "COMPLETED"] },
       id: excludeReservationId ? { not: excludeReservationId } : undefined,
-      eventDate: { gte: start, lt: end },
-      AND: [{ eventStart: { lt: eventEnd } }, { eventEnd: { gt: eventStart } }],
+      OR: [{ eventDate: { gte: start, lt: end } }, { tentativeDates: { has: start } }],
+      AND: [
+        { OR: [{ eventStart: null }, { eventStart: { lt: eventEnd } }] },
+        { OR: [{ eventEnd: null }, { eventEnd: { gt: eventStart } }] },
+      ],
     },
     select: { id: true },
   });

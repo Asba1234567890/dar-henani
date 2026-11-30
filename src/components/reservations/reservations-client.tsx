@@ -59,13 +59,13 @@ export function ReservationsClient({ reservations }: { reservations: Derived[] }
       case "Today":
         list = list.filter((r) => {
           const d = r.type === "STAY" ? r.checkIn : r.eventDate;
-          return d && new Date(new Date(d).toDateString()).getTime() === today.getTime();
+          return (r.tentativeDates.length ? r.tentativeDates : d ? [d] : []).some(date => new Date(new Date(date).toDateString()).getTime() === today.getTime());
         });
         break;
       case "Upcoming":
         list = list.filter((r) => {
           const d = r.type === "STAY" ? r.checkIn : r.eventDate;
-          return d && new Date(d) > today && r.status !== "CANCELLED";
+          return (r.tentativeDates.length ? r.tentativeDates.some(date => new Date(date) > today) : d && new Date(d) > today) && !["CANCELLED", "NO_SHOW"].includes(r.status);
         });
         break;
       case "Stays":
@@ -153,7 +153,7 @@ export function ReservationsClient({ reservations }: { reservations: Derived[] }
                         {r.guest.firstName} {r.guest.lastName}
                       </Link>
                     </TD>
-                    <TD>{formatDate(r.type === "STAY" ? r.checkIn! : r.eventDate!)}</TD>
+                    <TD>{r.tentativeDates.length > 1 ? <div className="space-y-1"><Badge variant="warning">{t("provisional.badge")}</Badge><div>{r.tentativeDates.map(date => formatDate(new Date(date))).join(" / ")}</div></div> : formatDate(r.type === "STAY" ? r.checkIn! : r.eventDate!)}</TD>
                     <TD>{r.type === "STAY" ? r.room?.name ?? "—" : r.eventSpace?.name ?? "—"}</TD>
                     <TD>{formatCurrency(r.totalAmount)}</TD>
                     <TD className="text-success">{formatCurrency(r.amountPaid)}</TD>
