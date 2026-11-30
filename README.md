@@ -7,16 +7,18 @@ finance, and analytics, in one clean, fast, operational dashboard.
 
 - **Next.js** (App Router, TypeScript) + **Tailwind CSS v4** for a custom
   luxury/boutique design system (see `src/app/globals.css` for tokens)
-- **Prisma** + **SQLite** for data (guests, rooms, reservations, payments,
+- **Prisma** + **PostgreSQL** for data (guests, rooms, reservations, payments,
   expenses are the source of truth — nothing on the dashboard is hard-coded)
 - **Recharts** for analytics, **Radix UI** primitives for dialogs/tabs
 
 ## Getting started
 
+Set `DATABASE_URL` to your PostgreSQL connection string and `AUTH_SECRET` to a random secret (at least 32 bytes). Set `ADMIN_USERNAME` and `ADMIN_PASSWORD` before seeding. Optional push notifications require `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, and `VAPID_SUBJECT`; reminder jobs require `CRON_SECRET`.
+
 ```bash
-npm install
-npx prisma migrate dev   # creates prisma/dev.db and applies the schema
-npm run seed              # loads demo data (rooms, guests, reservations, payments)
+npm ci
+npm run db:migrate         # applies PostgreSQL migrations
+npm run seed               # creates the initial admin only; preserves existing data
 npm run dev
 ```
 
@@ -46,3 +48,19 @@ Open [http://localhost:3000](http://localhost:3000) — it redirects to `/dashbo
 - Remaining balance is always `total − sum(payments)`, never a manually
   entered number.
 - Cancelled reservations are kept in history, never deleted.
+
+## Verification
+
+Run `npm run lint`, `npm run typecheck`, and `npm run build`.
+
+For integration checks, create a disposable PostgreSQL database with `test` in its
+name, apply migrations to it, and start the production build with that database
+and a test `AUTH_SECRET`. In another terminal, use the same environment values:
+
+```bash
+node tests/integration.mjs
+```
+
+The checks exercise real server actions, concurrent bookings and payments,
+room state changes, paid-event availability, page rendering, and account access.
+They create and clean up their own test records. Never use a production database.

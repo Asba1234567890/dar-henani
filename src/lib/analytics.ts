@@ -26,7 +26,11 @@ export function resolveRange(range: AnalyticsRange, from?: string, to?: string) 
     case "year":
       return { start: startOfYear(now), end: endOfYear(now) };
     case "custom":
-      if (from && to) return { start: startOfDay(new Date(from)), end: endOfDay(new Date(to)) };
+      if (from && to) {
+        const start = startOfDay(new Date(from));
+        const end = endOfDay(new Date(to));
+        if (Number.isFinite(start.getTime()) && Number.isFinite(end.getTime()) && end >= start) return { start, end };
+      }
       return { start: startOfMonth(now), end: endOfMonth(now) };
     case "month":
     default:
@@ -52,7 +56,7 @@ export async function getAnalyticsData(range: AnalyticsRange, from?: string, to?
     prisma.reservation.findMany({
       where: {
         type: "STAY",
-        status: { not: "CANCELLED" },
+        status: { notIn: ["CANCELLED", "NO_SHOW"] },
         checkIn: { lte: end },
         checkOut: { gte: start },
       },

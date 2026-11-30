@@ -39,8 +39,10 @@ export async function getDashboardData() {
     }),
     prisma.reservation.count({
       where: {
-        status: { in: ["CONFIRMED", "PENDING"] },
-        OR: [{ type: "STAY", checkIn: { gt: dayEnd } }, { type: "EVENT", eventDate: { gt: dayEnd } }],
+        OR: [
+          { type: "STAY", status: { in: ["CONFIRMED", "PENDING"] }, checkIn: { gt: dayEnd } },
+          { type: "EVENT", status: { in: ["CONFIRMED", "PENDING", "COMPLETED"] }, eventDate: { gt: dayEnd } },
+        ],
       },
     }),
     prisma.payment.aggregate({ _sum: { amount: true }, where: { createdAt: { gte: dayStart, lte: dayEnd } } }),
@@ -55,7 +57,7 @@ export async function getDashboardData() {
       select: { roomId: true },
     }),
     prisma.reservation.findMany({
-      where: { type: "EVENT", eventDate: { gte: dayStart, lte: dayEnd }, status: { in: [...ACTIVE_STATUSES] } },
+      where: { type: "EVENT", eventDate: { gte: dayStart, lte: dayEnd }, status: { in: ["CONFIRMED", "PENDING", "COMPLETED"] } },
       include: { guest: true, eventSpace: true, payments: true },
       orderBy: { eventStart: "asc" },
     }),

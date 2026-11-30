@@ -11,8 +11,8 @@ import { getDictionary } from "@/lib/i18n/get-dictionary";
 import { sendPushToUser } from "@/lib/push";
 
 const guestSchema = z.object({
-  firstName: z.string().min(1, "First name is required"),
-  lastName: z.string().min(1, "Last name is required"),
+  firstName: z.string().trim().min(1, "First name is required"),
+  lastName: z.string().trim().min(1, "Last name is required"),
   phone: z.string().optional(),
   email: z.string().email().optional().or(z.literal("")),
   idNumber: z.string().optional(),
@@ -34,8 +34,8 @@ const staySchema = baseSchema.extend({
   roomId: z.string().min(1, "Room is required"),
   checkIn: z.string().refine((v) => !Number.isNaN(new Date(v).getTime()), "Invalid check-in date"),
   checkOut: z.string().refine((v) => !Number.isNaN(new Date(v).getTime()), "Invalid check-out date"),
-  adults: z.number().min(1).default(1),
-  children: z.number().min(0).default(0),
+  adults: z.number().int().min(1).default(1),
+  children: z.number().int().min(0).default(0),
 });
 
 const eventSchema = baseSchema.extend({
@@ -44,9 +44,9 @@ const eventSchema = baseSchema.extend({
   eventName: z.string().optional(),
   eventSpaceId: z.string().min(1, "Event space is required"),
   eventDate: z.string().refine((v) => !Number.isNaN(new Date(v).getTime()), "Invalid event date"),
-  eventStart: z.string().regex(/^\d{2}:\d{2}$/, "Invalid start time"),
-  eventEnd: z.string().regex(/^\d{2}:\d{2}$/, "Invalid end time"),
-  guestCount: z.number().min(1),
+  eventStart: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/, "Invalid start time"),
+  eventEnd: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/, "Invalid end time"),
+  guestCount: z.number().int().min(1),
   services: z.array(z.string()).default([]),
 });
 
@@ -97,12 +97,20 @@ const MAX_CODE_ATTEMPTS = 5;
 async function createReservationWithRetry(
   buildData: (code: string) => Prisma.ReservationCreateInput,
   depositAmount: number,
-  paymentMethod: "CASH" | "CARD" | "BANK_TRANSFER" | "OTHER"
+  paymentMethod: "CASH" | "CARD" | "BANK_TRANSFER" | "OTHER",
+  input: CreateReservationInput
 ) {
   for (let attempt = 0; attempt < MAX_CODE_ATTEMPTS; attempt++) {
     const code = await generateReservationCode(prisma, attempt);
     try {
       return await prisma.$transaction(async (tx) => {
+        // Lock the resource until the availability check and insert both commit.
+        const resourceId = input.type === "STAY" ? input.roomId : input.eventSpaceId;
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${resourceId}, 0))`;
+        const available = input.type === "STAY"
+          ? await isRoomAvailable(input.roomId, new Date(input.checkIn), new Date(input.checkOut), undefined, tx)
+          : await isEventSpaceAvailable(input.eventSpaceId, new Date(input.eventDate), input.eventStart, input.eventEnd, undefined, tx);
+        if (!available) throw new Error("The selected resource was just booked. Please choose another time.");
         const reservation = await tx.reservation.create({ data: buildData(code) });
         if (depositAmount > 0) {
           await tx.payment.create({
@@ -227,7 +235,8 @@ export async function createReservation(raw: CreateReservationInput) {
           notes: input.notes || undefined,
         }),
         input.depositAmount,
-        input.paymentMethod
+        input.paymentMethod,
+        input
       );
 
       await logAudit(auth.user.id, "RESERVATION_CREATED", { targetType: "Reservation", targetId: reservation.id, metadata: { code: reservation.code, type: "STAY" } });
@@ -273,7 +282,8 @@ export async function createReservation(raw: CreateReservationInput) {
         notes: input.notes || undefined,
       }),
       input.depositAmount,
-      input.paymentMethod
+      input.paymentMethod,
+        input
     );
 
     await logAudit(auth.user.id, "RESERVATION_CREATED", { targetType: "Reservation", targetId: reservation.id, metadata: { code: reservation.code, type: "EVENT" } });
@@ -296,14 +306,24 @@ export async function addPayment(
   const auth = await authorize();
   if (!auth.ok) return auth;
   const dict = getDictionary(auth.user.language);
-  if (amount <= 0) return { ok: false as const, error: dict.reservations.amountMustBePositive };
+  if (!Number.isFinite(amount) || amount <= 0) return { ok: false as const, error: dict.reservations.amountMustBePositive };
   try {
-    const reservation = await prisma.reservation.findUnique({ where: { id: reservationId } });
-    if (!reservation) return { ok: false as const, error: dict.reservations.reservationNotFound };
-
-    await prisma.payment.create({
-      data: { reservationId, amount, method, note: note || undefined, recordedById: auth.user.id },
+    const result = await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${reservationId}, 0))`;
+      const reservation = await tx.reservation.findUnique({ where: { id: reservationId }, include: { payments: true } });
+      if (!reservation) return { ok: false as const, error: dict.reservations.reservationNotFound };
+      if (reservation.status === "CANCELLED" || reservation.status === "NO_SHOW") {
+        return { ok: false as const, error: "Payments cannot be added to cancelled or no-show reservations." };
+      }
+      const paid = reservation.payments.reduce((sum, payment) => sum + payment.amount, 0);
+      if (Math.round(amount * 100) > Math.round((reservation.totalAmount - paid) * 100)) {
+        return { ok: false as const, error: "Payment cannot exceed the remaining balance." };
+      }
+      const parsedMethod = z.enum(["CASH", "CARD", "BANK_TRANSFER", "OTHER"]).parse(method);
+      await tx.payment.create({ data: { reservationId, amount, method: parsedMethod, note: note || undefined, recordedById: auth.user.id } });
+      return { ok: true as const };
     });
+    if (!result.ok) return result;
     await logAudit(auth.user.id, "PAYMENT_ADDED", { targetType: "Reservation", targetId: reservationId, metadata: { amount, method } });
     revalidatePath(`/reservations/${reservationId}`);
     revalidatePath("/reservations");
@@ -324,21 +344,44 @@ export async function updateReservationStatus(
   if (!auth.ok) return auth;
   const dict = getDictionary(auth.user.language);
   try {
-    const reservation = await prisma.reservation.findUnique({ where: { id: reservationId } });
-    if (!reservation) return { ok: false as const, error: dict.reservations.reservationNotFound };
-
-    const data: Record<string, unknown> = { status };
-    if (status === "CHECKED_OUT" && reservation.type === "STAY" && reservation.roomId) {
-      await prisma.room.update({ where: { id: reservation.roomId }, data: { status: "CLEANING" } }).catch(() => {});
-    }
-    if (status === "CHECKED_IN" && reservation.type === "STAY" && reservation.roomId) {
-      await prisma.room.update({ where: { id: reservation.roomId }, data: { status: "OCCUPIED" } }).catch(() => {});
-    }
-    if (status === "CANCELLED" && reservation.type === "STAY" && reservation.roomId) {
-      await prisma.room.update({ where: { id: reservation.roomId }, data: { status: "AVAILABLE" } }).catch(() => {});
-    }
-
-    await prisma.reservation.update({ where: { id: reservationId }, data });
+    const parsedStatus = z.enum(["CONFIRMED", "PENDING", "CHECKED_IN", "CHECKED_OUT", "CANCELLED", "NO_SHOW"]).parse(status);
+    const result = await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${reservationId}, 0))`;
+      const reservation = await tx.reservation.findUnique({ where: { id: reservationId } });
+      if (!reservation) return { ok: false as const, error: dict.reservations.reservationNotFound };
+      if (reservation.status === parsedStatus) return { ok: true as const };
+      const transitions: Record<string, string[]> = {
+        PENDING: ["CONFIRMED", "CHECKED_IN", "CANCELLED", "NO_SHOW"],
+        CONFIRMED: ["PENDING", "CHECKED_IN", "CANCELLED", "NO_SHOW"],
+        CHECKED_IN: ["CHECKED_OUT", "CANCELLED"],
+      };
+      if (!transitions[reservation.status]?.includes(parsedStatus) ||
+          (reservation.type === "EVENT" && ["CHECKED_IN", "CHECKED_OUT"].includes(parsedStatus))) {
+        return { ok: false as const, error: "This reservation status change is not allowed." };
+      }
+      if (reservation.roomId) {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${reservation.roomId}, 0))`;
+        const room = await tx.room.findUniqueOrThrow({ where: { id: reservation.roomId } });
+        if (parsedStatus === "CHECKED_IN") {
+          if (["MAINTENANCE", "OUT_OF_SERVICE", "CLEANING"].includes(room.status)) {
+            return { ok: false as const, error: dict.reservations.roomNotAvailableForBooking };
+          }
+          const occupied = await tx.reservation.findFirst({ where: { roomId: room.id, status: "CHECKED_IN", id: { not: reservationId } } });
+          if (occupied) return { ok: false as const, error: dict.reservations.roomUnavailable };
+        }
+        if (reservation.checkIn && reservation.checkOut && ["CONFIRMED", "PENDING", "CHECKED_IN"].includes(parsedStatus) &&
+            !await isRoomAvailable(room.id, reservation.checkIn, reservation.checkOut, reservationId, tx)) {
+          return { ok: false as const, error: dict.reservations.roomUnavailable };
+        }
+        if (parsedStatus === "CHECKED_IN") await tx.room.update({ where: { id: room.id }, data: { status: "OCCUPIED" } });
+        if (reservation.status === "CHECKED_IN" && ["CHECKED_OUT", "CANCELLED"].includes(parsedStatus)) {
+          await tx.room.update({ where: { id: room.id }, data: { status: "CLEANING" } });
+        }
+      }
+      await tx.reservation.update({ where: { id: reservationId }, data: { status: parsedStatus } });
+      return { ok: true as const };
+    });
+    if (!result.ok) return result;
     await logAudit(auth.user.id, "RESERVATION_STATUS_CHANGED", { targetType: "Reservation", targetId: reservationId, metadata: { status } });
     revalidatePath(`/reservations/${reservationId}`);
     revalidatePath("/reservations");
