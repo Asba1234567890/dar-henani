@@ -20,10 +20,12 @@ type EditableReservationStatus =
 
 export function ReservationActions({
   reservationId,
+  type,
   status,
   remainingAmount,
 }: {
   reservationId: string;
+  type: "STAY" | "EVENT";
   status: ReservationStatus;
   remainingAmount: number;
 }) {
@@ -47,11 +49,11 @@ export function ReservationActions({
 
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <Button variant="accent" onClick={() => setPaymentOpen(true)}>
+      <Button variant="accent" disabled={remainingAmount <= 0 || status === "CANCELLED" || status === "NO_SHOW"} onClick={() => setPaymentOpen(true)}>
         <Wallet className="h-4 w-4" /> {t("reservations.addPayment")}
       </Button>
 
-      {(status === "CONFIRMED" || status === "PENDING") && (
+      {(type === "STAY" && (status === "CONFIRMED" || status === "PENDING")) && (
         <Button variant="outline" onClick={() => setStatus("CHECKED_IN")} disabled={pending}>
           <LogIn className="h-4 w-4" /> {t("reservations.checkInAction")}
         </Button>
@@ -61,7 +63,7 @@ export function ReservationActions({
           <LogOut className="h-4 w-4" /> {t("reservations.checkOutAction")}
         </Button>
       )}
-      {status !== "CANCELLED" && status !== "CHECKED_OUT" && status !== "COMPLETED" && (
+      {status !== "CANCELLED" && status !== "CHECKED_OUT" && status !== "COMPLETED" && status !== "NO_SHOW" && (
         <Button
           variant="destructive"
           onClick={() => setStatus("CANCELLED", t("reservations.cancelConfirmDesc"))}

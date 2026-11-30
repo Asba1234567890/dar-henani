@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { SESSION_COOKIE, signSession, verifySession } from "@/lib/auth/session";
 
-const PUBLIC_PATHS = ["/login", "/manifest.json", "/sw.js", "/favicon.ico", "/offline.html"];
+const PUBLIC_PATHS = ["/login", "/manifest.json", "/sw.js", "/favicon.ico", "/offline.html", "/apple-touch-icon.png"];
 
 function isPublicPath(pathname: string) {
   if (PUBLIC_PATHS.includes(pathname)) return true;
@@ -11,16 +11,10 @@ function isPublicPath(pathname: string) {
   return false;
 }
 
-export async function middleware(req: NextRequest) {
+export async function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl;
 
   if (isPublicPath(pathname)) {
-    // Signed-in users shouldn't see the login screen again.
-    if (pathname === "/login") {
-      const token = req.cookies.get(SESSION_COOKIE)?.value;
-      const session = token ? await verifySession(token) : null;
-      if (session) return NextResponse.redirect(new URL("/dashboard", req.url));
-    }
     return NextResponse.next();
   }
 

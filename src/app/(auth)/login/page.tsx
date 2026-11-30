@@ -1,9 +1,12 @@
+import { getCurrentUser } from "@/lib/auth/guards";
+import { redirect } from "next/navigation";
 import type { Metadata } from "next";
 import { LoginForm, LoginBrandTagline } from "@/components/auth/login-form";
 
 export const metadata: Metadata = { title: "Sign in — Dar Henani PMS" };
 
-export default function LoginPage() {
+export default async function LoginPage() {
+  if (await getCurrentUser()) redirect("/dashboard");
   return (
     <div className="w-full max-w-sm rounded-[var(--radius-md)] border border-border bg-surface p-8 shadow-[var(--shadow-lg)]">
       <div className="mb-8 flex flex-col items-center gap-3 text-center">

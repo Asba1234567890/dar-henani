@@ -49,7 +49,7 @@ export default async function ReservationDetailPage({ params }: { params: Promis
     <>
       <Topbar
         title={r.code}
-        actions={<ReservationActions reservationId={r.id} status={r.status} remainingAmount={r.remainingAmount} />}
+        actions={<ReservationActions type={r.type} reservationId={r.id} status={r.status} remainingAmount={r.remainingAmount} />}
       />
       <PageContainer className="space-y-6">
         <Link href="/reservations" className="inline-flex items-center gap-1.5 text-sm text-text-secondary hover:text-primary">

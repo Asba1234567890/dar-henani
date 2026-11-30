@@ -42,9 +42,10 @@ export async function isRoomAvailable(
   roomId: string,
   checkIn: Date,
   checkOut: Date,
-  excludeReservationId?: string
+  excludeReservationId?: string,
+  db: Prisma.TransactionClient = prisma
 ) {
-  const overlapping = await prisma.reservation.findFirst({
+  const overlapping = await db.reservation.findFirst({
     where: {
       roomId,
       type: "STAY",
@@ -62,17 +63,18 @@ export async function isEventSpaceAvailable(
   eventDate: Date,
   eventStart: string,
   eventEnd: string,
-  excludeReservationId?: string
+  excludeReservationId?: string,
+  db: Prisma.TransactionClient = prisma
 ) {
   const { start, end } = utcDayRange(eventDate);
-  const overlapping = await prisma.reservation.findFirst({
+  const overlapping = await db.reservation.findFirst({
     where: {
       eventSpaceId,
       type: "EVENT",
-      status: { in: ["CONFIRMED", "PENDING"] },
+      status: { in: ["CONFIRMED", "PENDING", "COMPLETED"] },
       id: excludeReservationId ? { not: excludeReservationId } : undefined,
       eventDate: { gte: start, lt: end },
-      AND: [{ eventStart: { lte: eventEnd } }, { eventEnd: { gte: eventStart } }],
+      AND: [{ eventStart: { lt: eventEnd } }, { eventEnd: { gt: eventStart } }],
     },
     select: { id: true },
   });

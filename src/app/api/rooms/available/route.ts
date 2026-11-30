@@ -1,7 +1,10 @@
+import { authorize } from "@/lib/auth/guards";
 import { NextRequest, NextResponse } from "next/server";
 import { getAvailableRooms } from "@/lib/reservations";
 
 export async function GET(req: NextRequest) {
+  const auth = await authorize();
+  if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: 401 });
   const { searchParams } = new URL(req.url);
   const checkIn = searchParams.get("checkIn");
   const checkOut = searchParams.get("checkOut");

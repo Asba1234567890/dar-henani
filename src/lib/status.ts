@@ -1,6 +1,6 @@
 import type { PaymentStatus, ReservationStatus, RoomStatus, BookingSource, EventType, PaymentMethod } from "@prisma/client";
 
-type Dictionary = Record<string, any>;
+type Dictionary = { enums: Record<string, Record<string, string>> };
 
 export const reservationStatusVariant: Record<ReservationStatus, "success" | "warning" | "info" | "neutral" | "error"> = {
   CONFIRMED: "info",
@@ -51,6 +51,7 @@ export function paymentMethodLabel(dict: Dictionary, method: PaymentMethod) {
 }
 
 export function computePaymentStatus(totalAmount: number, amountPaid: number): PaymentStatus {
+  if (totalAmount <= 0) return "PAID";
   if (amountPaid <= 0) return "UNPAID";
   if (amountPaid >= totalAmount) return "PAID";
   return "PARTIALLY_PAID";
